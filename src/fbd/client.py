@@ -1,36 +1,43 @@
 """FotMob client factory.
 
-Wraps the ``fotmob`` wrapper's ``FotMob`` client in an async context
-manager. Proxy resolution order: explicit ``proxy_url`` argument,
-then the ``FOTMOB_PROXY`` environment variable (name from
-:data:`fbd.config.FOTMOB_PROXY_ENV`), then the wrapper's built-in
-proxy. Token fetch stays lazy: constructing the client performs no
-network I/O.
+Wraps :class:`fbd.fotmob.FotMobClient` in an async context manager,
+wiring a :class:`fbd.ratelimit.RateLimiter` as the transport's
+``rate_gate`` (per AGENTS.md, ``rate_gate=None`` is a dev-only default).
 """
 
 from __future__ import annotations
 
-import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
-from fotmob import FotMob
+from .config import MAX_CONCURRENCY, REQUESTS_PER_SECOND
+from .fotmob import FotMobClient
+from .ratelimit import RateLimiter
 
-from .config import FOTMOB_PROXY_ENV
+RateGate = Callable[[], Awaitable[None]]
 
 
 @asynccontextmanager
-async def create_fotmob_client(proxy_url: str | None = None) -> AsyncIterator[FotMob]:
-    """Yield a :class:`fotmob.FotMob` client, closing it on exit.
+async def create_fotmob_client(
+    *,
+    enable_browser: bool = False,
+    rate_gate: RateGate | None = None,
+) -> AsyncIterator[FotMobClient]:
+    """Yield a :class:`fbd.fotmob.FotMobClient`, closing it on exit.
 
     Args:
-        proxy_url: Explicit proxy URL. When ``None``, the
-            ``FOTMOB_PROXY`` environment variable is consulted; when
-            that is unset too, the wrapper's built-in proxy is used.
+        enable_browser: Allow the browser tier (optional playwright dep).
+        rate_gate: Async callable awaited before each tier attempt.
+            Defaults to a :class:`RateLimiter` built from the configured
+            budgets (``REQUESTS_PER_SECOND`` / ``MAX_CONCURRENCY``).
     """
-    if proxy_url is None:
-        proxy_url = os.environ.get(FOTMOB_PROXY_ENV)
-    client = FotMob(proxy_url=proxy_url)
+    if rate_gate is None:
+        limiter = RateLimiter(
+            requests_per_second=REQUESTS_PER_SECOND,
+            max_concurrency=MAX_CONCURRENCY,
+        )
+        rate_gate = limiter.acquire
+    client = FotMobClient(rate_gate=rate_gate, enable_browser=enable_browser)
     try:
         yield client
     finally:

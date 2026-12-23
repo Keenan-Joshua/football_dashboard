@@ -77,6 +77,37 @@ async def _run_attempt(fetch_fn: FetchFn, sem: asyncio.Semaphore, rate: float) -
         sem.release()
 
 
+class RateLimiter:
+    """Concurrency + pacing gate for request starts.
+
+    Owns a semaphore (``max_concurrency``) and reuses the module-level
+    pacing machinery (:func:`_await_rate_slot`) so at most
+    ``requests_per_second`` request starts occur per second.
+
+    Usable as ``rate_gate=limiter.acquire``: the Transport awaits
+    ``acquire()`` before each tier attempt.
+    """
+
+    def __init__(self, requests_per_second: float = 1.0, max_concurrency: int = 2) -> None:
+        self._sem = asyncio.Semaphore(max_concurrency)
+        self._rate = requests_per_second
+
+    async def acquire(self) -> None:
+        """Block until this request may start.
+
+        Concurrency: at most ``max_concurrency`` acquires may be in
+        flight at once (the semaphore is held while waiting for a
+        rate slot). Rate: at most ``requests_per_second`` acquires
+        may pass per second (the pacing machinery is shared with
+        :func:`guarded`).
+        """
+        await self._sem.acquire()
+        try:
+            await _await_rate_slot(self._rate)
+        finally:
+            self._sem.release()
+
+
 async def guarded(
     fetch_fn: FetchFn,
     *,
@@ -121,4 +152,4 @@ async def guarded(
             attempt += 1
 
 
-__all__ = ["RETRYABLE_STATUSES", "guarded", "is_retryable", "sem"]
+__all__ = ["RETRYABLE_STATUSES", "RateLimiter", "guarded", "is_retryable", "sem"]

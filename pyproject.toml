@@ -9,6 +9,7 @@ description = "Personal football dashboard: FotMob -> SQLite -> Streamlit"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
+    "aiohttp",
     "fotmob-wrapper==0.0.5",
     "streamlit",
     "pytest",
