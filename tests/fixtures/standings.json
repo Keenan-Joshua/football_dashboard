@@ -1,0 +1,35 @@
+{
+ "data": [
+  {
+   "league_id": 47,
+   "season": "2025/2026",
+   "team_id": 1,
+   "position": 1,
+   "played": 5,
+   "won": 3,
+   "drawn": 1,
+   "lost": 1,
+   "gf": 10,
+   "ga": 5,
+   "points": 10,
+   "form": [
+    "W",
+    "W",
+    "D"
+   ]
+  },
+  {
+   "league_id": 47,
+   "season": "2025/2026",
+   "team_id": 2,
+   "position": 2,
+   "played": 5,
+   "won": 2,
+   "drawn": 2,
+   "lost": 1,
+   "gf": 8,
+   "ga": 4,
+   "points": 8
+  }
+ ]
+}
