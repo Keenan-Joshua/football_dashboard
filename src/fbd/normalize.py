@@ -10,20 +10,22 @@ from __future__ import annotations
 
 from typing import Any
 
-from .models import Match, MatchStatus, PlayerStat, Standing, TeamStat
+from .models import League, Match, MatchStatus, PlayerStat, Standing, Team, TeamStat
 
 __all__ = [
     "parse_current_season",
     "parse_fixtures",
+    "parse_league",
     "parse_player_stats",
     "parse_search_player",
     "parse_standings",
+    "parse_team",
     "parse_team_fixtures",
     "parse_team_stats",
 ]
 
 _STANDING_REQUIRED = ("league_id", "season", "team_id", "position")
-_MATCH_REQUIRED = ("id", "league_id", "season", "home_team_id", "away_team_id")
+_MATCH_REQUIRED = ("id", "league_id", "season")
 
 
 def _to_int(value: Any) -> int | None:
@@ -112,7 +114,15 @@ def _parse_match(item: Any) -> Match | None:
     match_id = _to_int(item.get("id"))
     league_id = _to_int(item.get("league_id"))
     home_team_id = _to_int(item.get("home_team_id"))
+    if home_team_id is None:
+        home = item.get("home")
+        if isinstance(home, dict):
+            home_team_id = _to_int(home.get("id"))
     away_team_id = _to_int(item.get("away_team_id"))
+    if away_team_id is None:
+        away = item.get("away")
+        if isinstance(away, dict):
+            away_team_id = _to_int(away.get("id"))
     season = item.get("season")
     if (
         match_id is None
@@ -147,13 +157,143 @@ def _parse_matches(raw: Any) -> list[Match]:
     return matches
 
 
+def _ssr_context(raw: Any) -> tuple[int, str] | None:
+    """Extract (league_id, season) from an SSR league payload's details."""
+    if not isinstance(raw, dict):
+        return None
+    league_id: int | None = None
+    season: str | None = None
+    details = raw.get("details")
+    if isinstance(details, dict):
+        league_id = _to_int(details.get("id"))
+        candidate = details.get("selectedSeason")
+        if isinstance(candidate, str):
+            season = candidate
+    if (league_id is None or season is None) and isinstance(raw.get("table"), list):
+        entry = raw["table"][0] if raw["table"] else None
+        if isinstance(entry, dict):
+            data = entry.get("data")
+            if isinstance(data, dict):
+                if league_id is None:
+                    league_id = _to_int(data.get("leagueId"))
+                candidate = data.get("selectedSeason")
+                if season is None and isinstance(candidate, str):
+                    season = candidate
+    if league_id is None or season is None:
+        return None
+    return league_id, season
+
+
+def _ssr_standings_rows(raw: Any) -> list[dict[str, Any]] | None:
+    """Extract standings rows from the SSR league payload shape."""
+    if not isinstance(raw, dict):
+        return None
+    table = raw.get("table")
+    if not isinstance(table, list) or not table or not isinstance(table[0], dict):
+        return None
+    data = table[0].get("data")
+    if not isinstance(data, dict):
+        return None
+    table_data = data.get("table")
+    if not isinstance(table_data, dict):
+        return None
+    rows = table_data.get("all")
+    if not isinstance(rows, list):
+        return None
+    return [row for row in rows if isinstance(row, dict)]
+
+
+def _ssr_row_to_standing(item: dict[str, Any], league_id: int, season: str) -> Standing:
+    """Map one SSR standings row to a :class:`Standing`."""
+    return Standing(
+        league_id=league_id,
+        season=season,
+        team_id=_to_int(item.get("id")),
+        position=_to_int(item.get("idx")),
+        played=_to_int(item.get("played")),
+        won=_to_int(item.get("wins")),
+        drawn=_to_int(item.get("draws")),
+        lost=_to_int(item.get("losses")),
+        points=_to_int(item.get("pts")),
+    )
+
+
+def _ssr_fixture_items(raw: Any) -> list[dict[str, Any]] | None:
+    """Extract match items from the SSR league payload shape."""
+    if not isinstance(raw, dict):
+        return None
+    fixtures = raw.get("fixtures")
+    if not isinstance(fixtures, dict):
+        return None
+    items = fixtures.get("allMatches")
+    if not isinstance(items, list):
+        return None
+    return [item for item in items if isinstance(item, dict)]
+
+
+def _ssr_match_to_match(item: dict[str, Any], league_id: int, season: str) -> Match | None:
+    """Map one SSR date-feed match item to a :class:`Match`."""
+    match_id = _to_int(item.get("id"))
+    home = item.get("home")
+    away = item.get("away")
+    home_team_id = _to_int(home.get("id")) if isinstance(home, dict) else None
+    away_team_id = _to_int(away.get("id")) if isinstance(away, dict) else None
+    if match_id is None or home_team_id is None or away_team_id is None:
+        return None
+    status = item.get("status")
+    kickoff = None
+    status_value = MatchStatus.SCHEDULED
+    home_score = None
+    away_score = None
+    if isinstance(status, dict):
+        kickoff = _first_str(status, "utcTime")
+        if status.get("finished") is True:
+            status_value = MatchStatus.FINISHED
+        elif status.get("started") is True:
+            status_value = MatchStatus.LIVE
+        score_str = status.get("scoreStr")
+        if isinstance(score_str, str) and " - " in score_str:
+            left, _, right = score_str.partition(" - ")
+            left_int = _to_int(left)
+            right_int = _to_int(right)
+            if left_int is not None:
+                home_score = left_int
+            if right_int is not None:
+                away_score = right_int
+    return Match(
+        id=match_id,
+        league_id=league_id,
+        season=season,
+        home_team_id=home_team_id,
+        away_team_id=away_team_id,
+        kickoff=kickoff,
+        status=status_value,
+        home_score=home_score,
+        away_score=away_score,
+        competition=None,
+        round=_to_int(item.get("round")),
+    )
+
+
 def parse_standings(raw: Any) -> list[Standing]:
     """Parse a raw standings payload into a list of :class:`Standing`.
 
     The payload may be a list of items or a dict with a ``data`` list.
     Items missing any required key (``league_id``, ``season``,
-    ``team_id``, ``position``) are skipped.
+    ``team_id``, ``position``) are skipped. The real SSR league
+    payload (``table[0].data.table.all`` rows) is also supported.
     """
+    if isinstance(raw, dict):
+        rows = _ssr_standings_rows(raw)
+        if rows is not None:
+            ctx = _ssr_context(raw)
+            if ctx is not None:
+                result: list[Standing] = []
+                for item in rows:
+                    standing = _ssr_row_to_standing(item, ctx[0], ctx[1])
+                    if standing.team_id is not None and standing.position is not None:
+                        result.append(standing)
+                return result
     standings: list[Standing] = []
     for item in _items(raw):
         if not isinstance(item, dict):
@@ -195,13 +335,177 @@ def parse_standings(raw: Any) -> list[Standing]:
 
 
 def parse_fixtures(raw: Any) -> list[Match]:
-    """Parse a raw league/team fixture payload into a list of :class:`Match`."""
+    """Parse a raw league/team fixture payload into a list of :class:`Match`.
+
+    The real SSR league payload (``fixtures.allMatches``) is also
+    supported.
+    """
+    if isinstance(raw, dict):
+        items = _ssr_fixture_items(raw)
+        if items is not None:
+            ctx = _ssr_context(raw)
+            if ctx is not None:
+                result: list[Match] = []
+                for item in items:
+                    match = _ssr_match_to_match(item, ctx[0], ctx[1])
+                    if (
+                        match is not None
+                        and match.id is not None
+                        and match.home_team_id is not None
+                        and match.away_team_id is not None
+                    ):
+                        result.append(match)
+                return result
     return _parse_matches(raw)
 
 
 def parse_team_fixtures(raw: Any) -> list[Match]:
     """Parse a raw team fixture payload into a list of :class:`Match`."""
     return _parse_matches(raw)
+
+
+def _entity_body(raw: dict[str, Any]) -> dict[str, Any] | None:
+    """Unwrap the SSR ``fallback`` wrapper (exactly one dict value).
+
+    Returns ``None`` when the wrapper has zero or multiple dict
+    values, or when no ``details`` dict is present.
+    """
+    if isinstance(raw, dict) and isinstance(raw.get("fallback"), dict):
+        values = list(raw["fallback"].values())
+        if len(values) != 1 or not isinstance(values[0], dict):
+            return None
+        raw = values[0]
+    details = raw.get("details")
+    if isinstance(details, dict):
+        return details
+    return raw
+
+
+def _entity_id(raw: dict[str, Any], body: dict[str, Any], fallback: Any) -> int | None:
+    """Resolve an entity id from ``body``, ``raw``, then ``fallback``."""
+    for candidate in (body.get("id"), body.get("leagueId"), raw.get("id"), fallback):
+        value = _to_int(candidate)
+        if value is not None:
+            return value
+    return None
+
+
+def _entity_name(body: dict[str, Any], raw: dict[str, Any]) -> str | None:
+    """Resolve an entity name: body.name, body.leagueName, raw.name."""
+    if isinstance(body.get("name"), str):
+        return body["name"]
+    if isinstance(body.get("leagueName"), str):
+        return body["leagueName"]
+    if isinstance(raw.get("name"), str):
+        return raw["name"]
+    return None
+
+
+def _entity_short_name(body: dict[str, Any], raw: dict[str, Any]) -> str | None:
+    """Resolve a short name from a ``shortName`` string only."""
+    for source in (body, raw):
+        if isinstance(source, dict) and isinstance(source.get("shortName"), str):
+            return source["shortName"]
+    return None
+
+
+def _table_ccode(sources: tuple[dict[str, Any], ...]) -> str | None:
+    """Find ``ccode`` in ``table[0].data`` across the given sources."""
+    for source in sources:
+        if not isinstance(source, dict):
+            continue
+        table = source.get("table")
+        if not isinstance(table, list) or not table:
+            continue
+        entry = table[0]
+        if not isinstance(entry, dict):
+            continue
+        data = entry.get("data")
+        if not isinstance(data, dict):
+            continue
+        ccode = data.get("ccode")
+        if isinstance(ccode, str):
+            return ccode
+    return None
+
+
+def _entity_country(
+    body: dict[str, Any], raw: dict[str, Any], via_table: bool
+) -> str | None:
+    """Resolve a country, optionally falling back to the table ccode."""
+    if isinstance(body.get("country"), str):
+        return body["country"]
+    if via_table:
+        ccode = _table_ccode((raw, body))
+        if ccode is not None:
+            return ccode
+    if isinstance(body.get("ccode"), str):
+        return body["ccode"]
+    if isinstance(raw.get("country"), str):
+        return raw["country"]
+    return None
+
+
+def _entity_logo_from_id(id_value: int | None, kind: str) -> str | None:
+    """Derive the entity logo URL from its id."""
+    if id_value is None:
+        return None
+    if kind == "league":
+        return f"https://images.fotmob.com/image_resources/logo/leaguelogo/{id_value}.png"
+    return f"https://images.fotmob.com/image_resources/teamlogo/{id_value}.png"
+
+
+def _entity_logo_fallback(sources: tuple[dict[str, Any], ...]) -> str | None:
+    """Safety net: use an explicit ``logo`` value when no id is known."""
+    for source in sources:
+        if isinstance(source, dict) and isinstance(source.get("logo"), str):
+            return source["logo"]
+    return None
+
+
+def parse_league(raw: Any, league_id: int | None = None) -> League | None:
+    """Parse a raw league payload into a :class:`League`, or ``None``."""
+    if not isinstance(raw, dict):
+        return None
+    body = _entity_body(raw)
+    if body is None:
+        return None
+    resolved_id = _entity_id(raw, body, league_id)
+    name = _entity_name(body, raw)
+    if resolved_id is None or name is None:
+        return None
+    logo = _entity_logo_from_id(resolved_id, "league")
+    if logo is None:
+        logo = _entity_logo_fallback((raw, body))
+    return League(
+        id=resolved_id,
+        name=name,
+        country=_entity_country(body, raw, via_table=True),
+        logo=logo,
+    )
+
+
+def parse_team(raw: Any, team_id: int | None = None) -> Team | None:
+    """Parse a raw team payload into a :class:`Team`, or ``None``."""
+    if not isinstance(raw, dict):
+        return None
+    body = _entity_body(raw)
+    if body is None:
+        return None
+    resolved_id = _entity_id(raw, body, team_id)
+    name = _entity_name(body, raw)
+    if resolved_id is None or name is None:
+        return None
+    logo = _entity_logo_from_id(resolved_id, "team")
+    if logo is None:
+        logo = _entity_logo_fallback((raw, body))
+    return Team(
+        id=resolved_id,
+        name=name,
+        short_name=_entity_short_name(body, raw),
+        logo=logo,
+        country=_entity_country(body, raw, via_table=False),
+    )
 
 
 def _find_season(obj: Any) -> Any:
@@ -228,6 +532,13 @@ def parse_current_season(raw: Any) -> str:
     """Extract a season string from a raw current-season payload."""
     if isinstance(raw, str):
         return raw
+    if isinstance(raw, dict):
+        details = raw.get("details")
+        if isinstance(details, dict):
+            for key in ("selectedSeason", "latestSeason"):
+                value = details.get(key)
+                if isinstance(value, str) and value:
+                    return value
     found = _find_season(raw)
     return found if isinstance(found, str) else ""
 
