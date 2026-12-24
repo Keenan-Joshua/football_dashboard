@@ -98,3 +98,8 @@ def test_league_and_team_instantiation():
     t = Team(id=1, name="Arsenal", short_name="ARS", logo="ars.png", country="England")
     assert (l.id, l.name) == (47, "Premier League")
     assert (t.id, t.name, t.short_name) == (1, "Arsenal", "ARS")
+
+
+def test_match_season_can_be_none():
+    m = Match(id=1, league_id=47, season=None, home_team_id=1, away_team_id=2)
+    assert m.season is None

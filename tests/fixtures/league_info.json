@@ -11888,6 +11888,49 @@
   "type": "league",
   "data": [
    {
+    "name": "Richarlison",
+    "playerId": 654908,
+    "position": {
+     "label": "ST",
+     "key": "striker_short"
+    },
+    "transferDate": "2026-12-24T13:15:56Z",
+    "transferText": [
+     null,
+     null,
+     null
+    ],
+    "fromClub": "Tottenham",
+    "fromClubFullName": "Tottenham Hotspur",
+    "fromClubId": 8586,
+    "fromClubColors": {
+     "lightMode": "#132257",
+     "darkMode": "#ffffff"
+    },
+    "toClub": "Trabzonspor",
+    "toClubFullName": "Trabzonspor",
+    "toClubId": 9752,
+    "toClubColors": {
+     "lightMode": "#6e2330",
+     "darkMode": "#9e2736"
+    },
+    "fee": {
+     "feeText": "fee",
+     "localizedFeeText": "transfer_fee",
+     "value": 10000000
+    },
+    "amountEuroEstimated": null,
+    "transferType": {
+     "text": "contract",
+     "localizationKey": "contract"
+    },
+    "contractExtension": false,
+    "onLoan": false,
+    "fromDate": "2027-01-01T00:00:00Z",
+    "toDate": null,
+    "marketValue": 14137651
+   },
+   {
     "name": "David Akintola",
     "playerId": 656495,
     "position": {
@@ -16072,48 +16115,6 @@
     "fromDate": "2026-08-31T22:00:00Z",
     "toDate": "2030-06-29T22:00:00Z",
     "marketValue": 19187382
-   },
-   {
-    "name": "Honest Ahanor",
-    "playerId": 1669629,
-    "position": {
-     "label": "CB",
-     "key": "centerback_short"
-    },
-    "transferDate": "2026-09-01T13:26:32Z",
-    "transferText": [
-     null,
-     null,
-     null
-    ],
-    "fromClub": "Atalanta",
-    "fromClubFullName": "Atalanta",
-    "fromClubId": 8524,
-    "fromClubColors": {
-     "lightMode": "#004ca6",
-     "darkMode": "#0D68B1"
-    },
-    "toClub": "Crystal Palace",
-    "toClubFullName": "Crystal Palace",
-    "toClubId": 9826,
-    "toClubColors": {
-     "lightMode": "#0055A5",
-     "darkMode": "#0055A5"
-    },
-    "fee": {
-     "feeText": "on loan",
-     "localizedFeeText": "on_loan"
-    },
-    "amountEuroEstimated": null,
-    "transferType": {
-     "text": "on loan",
-     "localizationKey": "on_loan"
-    },
-    "contractExtension": false,
-    "onLoan": true,
-    "fromDate": "2026-08-31T22:00:00Z",
-    "toDate": "2027-06-29T22:00:00Z",
-    "marketValue": 34314595
    }
   ]
  },

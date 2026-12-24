@@ -1,22 +1,17 @@
 [
  {
   "file": "league_info.json",
-  "source": "SSR tier (real): get_league for league 47",
+  "source": "ssr",
   "synthetic": false
  },
  {
-  "file": "standings.json",
-  "source": "synthetic",
-  "synthetic": true
- },
- {
-  "file": "fixtures.json",
-  "source": "synthetic",
-  "synthetic": true
- },
- {
   "file": "team.json",
-  "source": "synthetic",
-  "synthetic": true
+  "source": "ssr",
+  "synthetic": false
+ },
+ {
+  "file": "player.json",
+  "source": "ssr",
+  "synthetic": false
  }
 ]

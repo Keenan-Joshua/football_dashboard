@@ -159,72 +159,88 @@ def test_parse_search_player():
     assert normalize.parse_search_player(None) == []
 
 
-def test_fetchers_wrap_client_and_parse():
+def test_fetchers_standings_derived_from_get_league():
     class FakeClient:
         async def get_league(self, league_id, ccode3=None):
-            return {"league_id": league_id}
-
-        async def standings(self, league_id):
-            return {"data": [{"league_id": league_id, "season": "2025/2026",
-                              "team_id": 1, "position": 1}]}
-
-        async def get_league_fixtures(self, league_id, season):
-            return [{"id": 1, "league_id": league_id, "season": season,
-                     "home_team_id": 1, "away_team_id": 2}]
-
-        async def get_league_current_season(self, league_id):
-            return {"table": {"data": {"selectedSeason": "2025/2026"}}}
-
-        async def get_team(self, team_id, ccode3=None):
-            return {"team_id": team_id}
-
-        async def get_team_fixtures(self, team_id):
-            return [{"id": 9, "league_id": 47, "season": "s",
-                     "home_team_id": 1, "away_team_id": 2}]
-
-        async def get_team_stats(self, team_id, tournament_id, is_team_sub_tab=False):
-            return {"data": [{"teamId": team_id, "leagueId": tournament_id,
-                              "season": "2025/2026"}]}
-
-        async def player_stats(self, player_id, season_id="0-1", is_first_season=False):
-            return [{"player_id": player_id, "league_id": 47, "season": season_id}]
-
-        async def search_player(self, term, hits=50):
-            return [{"type": "player", "term": term}]
-
-        async def get_player(self, player_id):
-            return {"player_id": player_id}
-
-        async def todays_games(self):
-            return {"leagues": []}
-
-        async def get_matches_by_date(self, date):
-            return {"date": date}
+            return {"data": [{
+                "league_id": league_id, "season": "2025/2026",
+                "team_id": 1, "position": 1, "played": 5, "won": 3,
+                "drawn": 1, "lost": 1, "gf": 10, "ga": 5, "points": 10,
+            }]}
 
     async def run():
-        client = FakeClient()
-        league = await fetchers.get_league(client, 47, ccode3="GBR")
-        assert league == {"league_id": 47}
-        rows = await fetchers.standings(client, 47)
+        rows = await fetchers.standings(FakeClient(), 47)
         assert len(rows) == 1 and isinstance(rows[0], Standing)
-        matches = await fetchers.get_league_fixtures(client, 47, "2025/2026")
-        assert len(matches) == 1
-        assert await fetchers.get_league_current_season(client, 47) == "2025/2026"
-        team = await fetchers.get_team(client, 1, ccode3="GBR")
-        assert team == {"team_id": 1}
-        team_matches = await fetchers.get_team_fixtures(client, 1)
-        assert len(team_matches) == 1
-        stats = await fetchers.get_team_stats(client, 1, 999, is_team_sub_tab=True)
-        assert len(stats) == 1
-        player_rows = await fetchers.player_stats(client, 5, season_id="2025/2026")
-        assert len(player_rows) == 1
-        suggestions = await fetchers.search_player(client, "messi", hits=5)
-        assert suggestions == [{"type": "player", "term": "messi"}]
-        player = await fetchers.get_player(client, 5)
-        assert player == {"player_id": 5}
-        today = await fetchers.todays_games(client)
-        assert today == {"leagues": []}
-        by_date = await fetchers.get_matches_by_date(client, "20251222")
-        assert by_date == {"date": "20251222"}
+        assert rows[0].team_id == 1
 
     asyncio.run(run())
+
+
+def test_fetchers_get_league_fixtures_derived_from_get_league():
+    class FakeClient:
+        async def get_league(self, league_id, ccode3=None):
+            return [
+                {
+                    "id": 900, "league_id": league_id, "season": "2025/2026",
+                    "home_team_id": 1, "away_team_id": 2,
+                    "kickoff": "2025-08-01T15:00:00Z", "status": "live",
+                    "homeScore": 2, "awayScore": 1,
+                    "competition": "Premier League", "round": 1,
+                }
+            ]
+
+    async def run():
+        matches = await fetchers.get_league_fixtures(FakeClient(), 47, "2025/2026")
+        assert len(matches) == 1 and isinstance(matches[0], Match)
+        assert matches[0].id == 900
+
+    asyncio.run(run())
+
+
+def test_parse_fixtures_coerces_home_and_away_dicts():
+    raw = [
+        {
+            "id": "900",
+            "league_id": 47,
+            "season": "2025/2026",
+            "home": {"id": "1"},
+            "away": {"id": "2"},
+            "kickoff": "2025-08-01T15:00:00Z",
+        }
+    ]
+    matches = normalize.parse_fixtures(raw)
+    assert len(matches) == 1
+    m = matches[0]
+    assert isinstance(m, Match)
+    assert (m.id, m.league_id, m.season) == (900, 47, "2025/2026")
+    assert (m.home_team_id, m.away_team_id) == (1, 2)
+    assert m.kickoff == "2025-08-01T15:00:00Z"
+
+
+def test_parse_fixtures_home_team_id_takes_precedence():
+    raw = [
+        {
+            "id": 901,
+            "league_id": 47,
+            "season": "2025/2026",
+            "home_team_id": 9,
+            "away": {"id": "2"},
+        }
+    ]
+    matches = normalize.parse_fixtures(raw)
+    assert len(matches) == 1
+    assert (matches[0].home_team_id, matches[0].away_team_id) == (9, 2)
+
+
+def test_parse_fixtures_skips_missing_season():
+    raw = [{"id": 902, "league_id": 47, "home_team_id": 1, "away_team_id": 2}]
+    matches = normalize.parse_fixtures(raw)
+    assert matches == []
+
+
+def test_parse_fixtures_skips_item_without_team_ids():
+    raw = [
+        {"id": 903, "league_id": 47, "season": "2025/2026"},
+        {"id": 904, "league_id": 47, "season": "2025/2026", "home": {"id": 1}},
+    ]
+    assert normalize.parse_fixtures(raw) == []
