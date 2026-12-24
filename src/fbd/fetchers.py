@@ -68,6 +68,9 @@ async def get_league_current_season(client: FotMobClient, league_id: int) -> str
 async def standings(client: FotMobClient, league_id: int) -> list[Standing]:
     """Get league standings/table.
 
+    Derived from the league payload (the ``/data/tltable`` API endpoint
+    is not exposed by the client; the league page's ``table`` field is).
+
     Args:
         client: FotMob client instance.
         league_id: FotMob league id.
@@ -75,7 +78,7 @@ async def standings(client: FotMobClient, league_id: int) -> list[Standing]:
     Returns:
         The parsed standings rows.
     """
-    raw = await client.standings(league_id)
+    raw = await client.get_league(league_id)
     return normalize.parse_standings(raw)
 
 
@@ -83,6 +86,11 @@ async def get_league_fixtures(
     client: FotMobClient, league_id: int, season: str
 ) -> list[Match]:
     """Get league fixtures for a season.
+
+    Derived from the league payload (the ``/data/fixtures`` API endpoint
+    is not exposed by the client; the league page's ``fixtures`` field
+    is). ``season`` is accepted for signature compatibility but the
+    payload is taken from ``get_league``.
 
     Args:
         client: FotMob client instance.
@@ -92,7 +100,7 @@ async def get_league_fixtures(
     Returns:
         The parsed match objects.
     """
-    raw = await client.get_league_fixtures(league_id, season)
+    raw = await client.get_league(league_id)
     return normalize.parse_fixtures(raw)
 
 
@@ -190,7 +198,10 @@ async def player_stats(
     Args:
         client: FotMob client instance.
         player_id: FotMob player id.
-        season_id: Season identifier (e.g. "0-1").
+        season_id: Season identifier (e.g. "0-1"). Note: no single
+            endpoint yields this for arbitrary players; ingest must
+            supply it (e.g. by extracting it from the league payload
+            via parse_current_season, or from a player/league page).
         is_first_season: Whether to include the first-season view.
 
     Returns:
