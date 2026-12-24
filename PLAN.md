@@ -15,6 +15,7 @@ S ≈ 1–2h, M ≈ 2–6h, L ≈ 6–16h. All paths relative to /home/keenan/pr
 - Pinning: fotmob-wrapper==0.0.5 (exact, not >=, since 0.0.x is not semver-stable) plus a lockfile.
 - Entry convention: python -m fbd <subcommand>; --league-name kept only if a static map exists, otherwise IDs only.
 - AGENTS.md content expanded to match the guardrails discussed earlier.
+- Endpoint registry correction: removed `standings` and `get_league_fixtures` from ENDPOINTS (the league page's table/fixtures are reachable via get_league); `_team_stats_params`/`_player_stats_params` now use `.get()` defaults (is_team_sub_tab default False, season_id default "0-1"); registry now has 8 endpoint-backed entries.
 
 ## Phase 0 — Scaffolding & configuration
 
@@ -96,7 +97,7 @@ S ≈ 1–2h, M ≈ 2–6h, L ≈ 6–16h. All paths relative to /home/keenan/pr
 
 ### 7. Write fetchers (one function per FotMob API method)
 
-**Description:** get_league, get_league_current_season, standings, get_league_fixtures, get_team, get_team_fixtures, get_team_stats, search_player, get_player, player_stats, todays_games. Optional (v1-unused, keep for future): get_matches_by_date. Each fetcher wraps the client call in guarded(...), persists the raw payload to data/raw/fotmob/<UTC timestamp>/<method>.json, and returns the raw JSON. Fetchers do not parse into domain models — that's task 9.
+**Description:** get_league, get_league_current_season, get_team, get_team_fixtures, get_team_stats, search_player, get_player, player_stats, todays_games. Optional (v1-unused, keep for future): get_matches_by_date. Each fetcher awaits a raw payload from the client (via guarded(...); raw payloads are persisted to data/raw/fotmob/<UTC timestamp>/<method>.json by the Transport's DiskCache), then hands the payload to normalize.parse_* and returns the parsed domain object(s) (e.g. list[Standing], list[Match], str for the current season). (standings and get_league_fixtures are derived from get_league in fetchers.py, not endpoint-backed).
 
 **Affected files:** src/fbd/fetchers.py
 

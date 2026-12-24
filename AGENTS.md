@@ -3,27 +3,42 @@
 Guidance for AI coding agents (and humans) working in this repository.
 
 ## Project overview
+
 Personal football (soccer) dashboard.
-- **Data source:** FotMob, accessed via the `fotmob-wrapper` Python package (pinned to `==0.0.5`; 0.0.x is not semver-stable).
+- **Data source:** FotMob. Access is via the in-repo layered client in `src/fbd/fotmob/` (HTTP → SSR → browser tiers). The `fotmob-wrapper==0.0.5` dependency is pinned in `pyproject.toml` (0.0.x is not semver-stable).
 - **Pipeline:** FotMob (async) → fetchers → normalizers → SQLite (stdlib) → Streamlit UI.
 - **Stack:** Python >= 3.10, Streamlit, pytest, ruff. No ORM, no frontend build step.
 
 ## Repository layout
 - `src/fbd/` — main package:
-  - `models.py` — domain dataclasses (League, Team, Match, Standing, TeamStat, PlayerStat).
+  - `models.py` — domain dataclasses (League, Team, Match, Standing, TeamStat, PlayerStat, Player) and the `MatchStatus` enum.
   - `config.py` — paths, defaults (default leagues, timezone, DB path, rate limits), logging helpers.
-  - `client.py` — async FotMob client factory (`create_fotmob_client`), honors `proxy_url`/`FOTMOB_PROXY`.
-  - `fetchers.py` — thin async wrappers over the fotmob-wrapper API; persist raw payloads to `data/raw/`.
+  - `client.py` — async FotMob client factory (`create_fotmob_client`), wires a `RateLimiter` as the transport's rate gate.
+  - `fetchers.py` — thin async wrappers over the FotMob client API; raw payloads are persisted to `data/raw/`.
   - `normalize.py` — raw FotMob JSON → domain models (tolerant `.get()` access).
   - `store.py` — SQLite schema + repository (idempotent upserts, query helpers).
-  - `ingest.py` — orchestration: resolve leagues → season → fixtures/standings/teams/stats → store.
+  - `ingest.py` — orchestration: resolve leagues → season → fixtures/standings/teams/stats → store; each step isolated (partial failures recorded, run continues).
+  - `ratelimit.py` — concurrency semaphore, request-rate pacing, and retry/backoff (`guarded`).
+  - `logging.py` — logging configuration (`configure_logging`).
   - `cli.py`, `__main__.py` — entry convention: `python -m fbd <subcommand>`.
-- `app.py` — Streamlit entry point (`streamlit run app.py`), imports from `src/fbd/dashboard.py`.
+  - `fotmob/` — the layered FotMob client subpackage:
+    - `client.py` — public `FotMobClient` facade with raw endpoint methods.
+    - `transport.py` — tier orchestration plus disk/in-memory payload caches.
+    - `http_tier.py` — Tier 1: plain HTTP against the JSON API.
+    - `ssr_tier.py` — Tier 3: extract `__NEXT_DATA__` from server-rendered pages.
+    - `browser_tier.py` — Tier 2: headless-browser fallback (optional dependency).
+    - `endpoints.py` — endpoint registry (api path, SSR page path, param mapping).
+    - `cache.py` — `DiskCache` (raw payload persistence) and `MemoryCache`.
+    - `errors.py` — typed exceptions (FetchError, BlockedError, UnsupportedEndpoint, ParseError, NotFoundError).
+- `src/fbd/dashboard.py` — Streamlit shell: tabs (Overview, Standings, Fixtures/Results, Team stats, Player stats, Search); sidebar selectors League, Season, Team; Refresh button runs ingest via subprocess.
+- `app.py` — Streamlit entry point (`streamlit run app.py`), imports from `fbd.dashboard`.
+- `scripts/capture_fixtures.py` — re-captures league/team/player SSR payloads into `tests/fixtures/`.
 - `tests/` — pytest suite; recorded JSON fixtures in `tests/fixtures/`.
 
 ## Commands
 - Install: `python -m pip install -e .`
-- Ingest: `python -m fbd ingest [--leagues "47,130"] ...`
+- Ingest: `python -m fbd ingest [--leagues "47,130"] [--season "..."] [--include-stats] [--include-today] [--db PATH] [--dry-run] [--verbose]`
+- List leagues: `python -m fbd list-leagues`
 - Dashboard: `streamlit run app.py`
 - Lint: `ruff check .`
 - Test: `pytest -q`
@@ -50,6 +65,7 @@ Personal football (soccer) dashboard.
 ## Testing rules
 - Unit tests must not hit the network; use recorded JSON in `tests/fixtures/` and a fake client for ingest tests.
 - Store tests use a temp DB file.
+- The fixture files are real SSR captures: `league_info.json`, `team.json`, `player.json` (listed in `tests/fixtures/manifest.json`). The search and stats endpoints have no fixture files.
 
 ## Gotchas
 - FotMob anti-bot: the wrapper needs the `x-mas` token from a proxy. Built-in proxy is used by default; if it fails, pass a working `proxy_url` (a URL returning `{"x-mas": "..."}`) to the client factory.
