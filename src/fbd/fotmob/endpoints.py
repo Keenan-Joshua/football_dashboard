@@ -44,27 +44,19 @@ def _match_params(kwargs: dict[str, Any]) -> dict[str, Any]:
     return {"matchId": kwargs["match_id"]}
 
 
-def _standings_params(kwargs: dict[str, Any]) -> dict[str, Any]:
-    return {"league_id": kwargs["league_id"]}
-
-
-def _league_fixtures_params(kwargs: dict[str, Any]) -> dict[str, Any]:
-    return {"id": kwargs["league_id"], "season": kwargs["season"]}
-
-
 def _team_stats_params(kwargs: dict[str, Any]) -> dict[str, Any]:
     return {
         "teamId": kwargs["team_id"],
         "tournamentId": kwargs["tournament_id"],
-        "isTeamSubTab": str(kwargs["is_team_sub_tab"]).lower(),
+        "isTeamSubTab": str(kwargs.get("is_team_sub_tab", False)).lower(),
     }
 
 
 def _player_stats_params(kwargs: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": kwargs["player_id"],
-        "seasonId": kwargs["season_id"],
-        "isFirstSeason": str(kwargs["is_first_season"]).lower(),
+        "seasonId": kwargs.get("season_id", "0-1"),
+        "isFirstSeason": str(kwargs.get("is_first_season", False)).lower(),
     }
 
 
@@ -112,16 +104,6 @@ ENDPOINTS: dict[str, Endpoint] = {
         api_path="/search/suggest",
         page_path=None,  # search is not SSR-friendly
         build_params=_search_params,
-    ),
-    "standings": Endpoint(
-        api_path="/tltable",
-        page_path=None,
-        build_params=_standings_params,
-    ),
-    "get_league_fixtures": Endpoint(
-        api_path="/fixtures",
-        page_path=None,
-        build_params=_league_fixtures_params,
     ),
     "get_team_stats": Endpoint(
         api_path="/teamseasonstats",

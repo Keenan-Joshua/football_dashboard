@@ -114,14 +114,6 @@ class FotMobClient:
             "search", term=term, lang=lang, hits=hits,
         )
 
-    async def standings(self, league_id: int) -> Any:
-        return await self._transport.fetch("standings", league_id=league_id)
-
-    async def get_league_fixtures(self, league_id: int, season: str) -> Any:
-        return await self._transport.fetch(
-            "get_league_fixtures", league_id=league_id, season=season,
-        )
-
     async def get_team_stats(
         self, team_id: int, tournament_id: int, is_team_sub_tab: bool = False,
     ) -> Any:
