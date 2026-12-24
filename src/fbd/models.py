@@ -47,7 +47,7 @@ class Match:
 
     id: int
     league_id: int
-    season: str
+    season: str | None
     home_team_id: int
     away_team_id: int
     kickoff: str | None = None
@@ -108,10 +108,21 @@ class PlayerStat:
     raw: dict = field(default_factory=dict)
 
 
+@dataclass
+class Player:
+    """A player (e.g. from a player overview payload)."""
+
+    id: int
+    name: str
+    short_name: str | None = None
+    country: str | None = None
+
+
 __all__ = [
     "League",
     "Match",
     "MatchStatus",
+    "Player",
     "PlayerStat",
     "Standing",
     "Team",
