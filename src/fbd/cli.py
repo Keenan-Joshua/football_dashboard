@@ -53,9 +53,10 @@ def _build_parser() -> argparse.ArgumentParser:
         help="League name (only supported when LEAGUE_NAME_TO_ID is configured).",
     )
     ingest_parser.add_argument(
-        "--season",
+        "--player-ids",
         default=None,
-        help="Season override (e.g. \"2024/2025\").",
+        help="Comma-separated player ids (e.g. \"10,11\"). "
+        "Player details are fetched and stored for these ids.",
     )
     ingest_parser.add_argument(
         "--include-stats",
@@ -100,6 +101,16 @@ def _parse_leagues(spec: str | None) -> list[int]:
     return [int(part.strip()) for part in spec.split(",") if part.strip()]
 
 
+def _parse_player_ids(spec: str | None) -> list[int]:
+    """Parse the --player-ids option into a list of ints.
+
+    When no spec is given, an empty list is returned.
+    """
+    if not spec:
+        return []
+    return [int(part.strip()) for part in spec.split(",") if part.strip()]
+
+
 def _run_ingest(args: argparse.Namespace) -> None:
     """Run the ingest pipeline for the parsed arguments."""
     if args.league_name is not None and not config.LEAGUE_NAME_TO_ID:
@@ -109,11 +120,10 @@ def _run_ingest(args: argparse.Namespace) -> None:
     leagues = _parse_leagues(args.leagues)
     options = ingest_mod.IngestOptions(
         db=args.db,
-        season=args.season,
         include_stats=args.include_stats,
         include_today=args.include_today,
         dry_run=args.dry_run,
-        player_ids=[],
+        player_ids=_parse_player_ids(args.player_ids),
     )
     result = asyncio.run(ingest_mod.ingest(leagues, options))
 

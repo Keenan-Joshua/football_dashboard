@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from . import fetchers, normalize, store
@@ -42,7 +42,6 @@ class IngestOptions:
     include_stats: bool = False
     include_today: bool = False
     db: str | None = None
-    season: str | None = None
     player_ids: list[int] = field(default_factory=list)
 
 
@@ -111,14 +110,14 @@ async def _execute_step(
     ``counts[method]`` is set to 0, an ``IngestError`` is appended and
     an ``error`` ingest_log row is recorded (unless ``dry_run``).
     """
-    started = datetime.now(timezone.utc)
+    started = datetime.now(UTC)
     count = 0
     error: str | None = None
     try:
         count = await fn()
     except Exception as exc:  # noqa: BLE001 - isolated step failure
         error = str(exc)
-    finished = datetime.now(timezone.utc)
+    finished = datetime.now(UTC)
     if not options.dry_run:
         store.record_ingest(
             source="fotmob",
@@ -297,8 +296,6 @@ async def _ingest_league(
     async def step_current_season() -> int:
         nonlocal season
         season = await fetchers.get_league_current_season(client, league_id)
-        if options.season is not None:
-            season = options.season
         return 1
 
     await run_step("get_league_current_season", step_current_season)
@@ -337,6 +334,24 @@ async def _ingest_league(
         return len(team_ids)
 
     await run_step("get_team", step_teams)
+
+    if options.player_ids:
+
+        async def step_player_details() -> int:
+            total = 0
+            for player_id in options.player_ids:
+                raw = await fetchers.get_player(client, player_id)
+                player = normalize.parse_player(raw)
+                if player is None:
+                    raise RuntimeError(
+                        f"parse_player failed for player {player_id}"
+                    )
+                if not options.dry_run:
+                    store.save_player(player, db=db)
+                total += 1
+            return total
+
+        await run_step("get_player", step_player_details)
 
     if options.include_stats:
 
@@ -430,11 +445,11 @@ async def ingest(
             league_ids.append(int(item))
     counts: dict[str, int] = {}
     errors: list[IngestError] = []
-    started_at = datetime.now(timezone.utc)
+    started_at = datetime.now(UTC)
     async with create_fotmob_client() as client:
         for league_id in league_ids:
             await _ingest_league(league_id, client, options, counts, errors)
-    finished_at = datetime.now(timezone.utc)
+    finished_at = datetime.now(UTC)
     return IngestResult(
         counts=counts,
         errors=errors,

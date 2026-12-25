@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from fbd import config
+from fbd import config, store
 from fbd import ingest as ingest_mod
-from fbd.cli import main
+from fbd.cli import _parse_player_ids, main
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 SEASON = "2026/2027"
@@ -84,6 +84,9 @@ class FakeClient:
     async def get_team(self, team_id, ccode3=None):
         return self.teams[team_id]
 
+    async def get_player(self, player_id):
+        return {"data": {"id": player_id, "name": f"Player {player_id}"}}
+
 
 def make_fake():
     fake = FakeClient()
@@ -129,3 +132,20 @@ def test_ingest_dry_run(monkeypatch, tmp_path):
     install_fake(monkeypatch, make_fake())
     main(["ingest", "--dry-run", "--db", str(db)])
     assert not db.exists()
+
+
+def test_ingest_player_ids(monkeypatch, tmp_path):
+    db = tmp_path / "cli.db"
+    store.init_db(db)
+    install_fake(monkeypatch, make_fake())
+    main(["ingest", "--db", str(db), "--player-ids", "10,11"])
+    players = store.get_players(db=db)
+    assert len(players) == 2
+    assert {player.id for player in players} == {10, 11}
+
+
+def test_parse_player_ids():
+    assert _parse_player_ids(None) == []
+    assert _parse_player_ids("") == []
+    assert _parse_player_ids("10,11") == [10, 11]
+    assert _parse_player_ids(" 7 , 8 ") == [7, 8]

@@ -118,6 +118,9 @@ class FakeClient:
     async def player_stats(self, player_id, season_id="0-1", is_first_season=False):
         return self.players.get(player_id, [])
 
+    async def get_player(self, player_id):
+        return {"data": {"id": player_id, "name": f"Player {player_id}"}}
+
     async def todays_games(self, timezone="Europe/London", ccode3="GBR"):
         return self.today_payload
 
@@ -179,6 +182,7 @@ def test_ingest_happy_path(monkeypatch, tmp_path):
         "standings": 2,
         "get_league_fixtures": 1,
         "get_team": 2,
+        "get_player": 2,
         "get_team_stats": 2,
         "player_stats": 2,
         "todays_games": 1,
@@ -189,10 +193,12 @@ def test_ingest_happy_path(monkeypatch, tmp_path):
     assert len(store.get_live_matches(db=db)) == 1
     assert len(store.get_team_stats(1, 47, SEASON, db=db)) == 1
     assert len(store.get_player_stats(47, SEASON, db=db)) == 2
+    assert len(store.get_players(db=db)) == 2
     assert table_count(db, "teams") == 2
     assert table_count(db, "team_leagues") == 2
     assert table_count(db, "player_stats") == 2
-    assert table_count(db, "ingest_log") == 8
+    assert table_count(db, "players") == 2
+    assert table_count(db, "ingest_log") == 9
 
 
 def test_ingest_idempotent(monkeypatch, tmp_path):
@@ -206,7 +212,7 @@ def test_ingest_idempotent(monkeypatch, tmp_path):
     )
     run_ingest(monkeypatch, make_fake(), options)
     tables = ("leagues", "teams", "team_leagues", "matches", "standings",
-              "team_stats", "player_stats")
+              "team_stats", "player_stats", "players")
     counts_after_first = {table: table_count(db, table) for table in tables}
     run_ingest(monkeypatch, make_fake(), options)
     counts_after_second = {table: table_count(db, table) for table in tables}
@@ -242,6 +248,42 @@ def test_ingest_partial_failure(monkeypatch, tmp_path):
             "SELECT status, error FROM ingest_log WHERE method = 'get_team'"
         ).fetchone()
     assert row is not None and row[0] == "error" and "boom" in row[1]
+
+
+class BadPlayerClient(FakeClient):
+    async def get_player(self, player_id):
+        return {"data": {"name": "No Id"}}
+
+
+def test_ingest_player_ids_stores_players(monkeypatch, tmp_path):
+    db = tmp_path / "t.db"
+    store.init_db(db)
+    options = IngestOptions(db=str(db), player_ids=[10, 11])
+    result = run_ingest(monkeypatch, make_fake(), options)
+    assert result.errors == []
+    assert result.counts["get_player"] == 2
+    # The player details step runs even without --include-stats.
+    assert "player_stats" not in result.counts
+    players = store.get_players(db=db)
+    assert len(players) == 2
+    assert {player.id for player in players} == {10, 11}
+    assert players[0].name == "Player 10"
+
+
+def test_ingest_player_ids_parse_failure_isolated(monkeypatch, tmp_path):
+    db = tmp_path / "t.db"
+    store.init_db(db)
+    options = IngestOptions(db=str(db), player_ids=[10])
+    fake = make_fake()
+    fake.__class__ = BadPlayerClient
+    result = run_ingest(monkeypatch, fake, options)
+    assert len(result.errors) == 1
+    err = result.errors[0]
+    assert err.league_id == 47
+    assert err.method == "get_player"
+    assert "parse_player failed for player 10" in err.message
+    assert result.counts["get_player"] == 0
+    assert store.get_players(db=db) == []
 
 
 def test_ingest_dry_run_performs_no_writes(monkeypatch, tmp_path):
