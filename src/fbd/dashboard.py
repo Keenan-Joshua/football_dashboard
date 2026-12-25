@@ -14,7 +14,7 @@ from __future__ import annotations
 import subprocess
 import sys
 from collections.abc import Sequence
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import streamlit as st
@@ -32,6 +32,9 @@ _CACHE_VERSION = "v1"
 # Cache TTL for the cached loaders.
 _CACHE_TTL = 3600
 
+# Maximum number of upcoming fixtures shown in the Overview tab.
+_MAX_UPCOMING_FIXTURES = 5
+
 
 def _bump_cache_version() -> None:
     """Bump the cache-busting version."""
@@ -46,9 +49,9 @@ def get_leagues(version: str) -> list[League]:
 
 
 @st.cache_data(ttl=_CACHE_TTL)
-def get_seasons(version: str) -> list[str]:
-    """Return all distinct season labels."""
-    return store.get_seasons(db=DB_PATH)
+def get_seasons(version: str, league_id: int | None = None) -> list[str]:
+    """Return the distinct season labels, optionally for one league."""
+    return store.get_seasons(db=DB_PATH, league_id=league_id)
 
 
 @st.cache_data(ttl=_CACHE_TTL)
@@ -116,17 +119,27 @@ def _is_upcoming(kickoff: str | None) -> bool:
     if kickoff is None:
         return True
     try:
-        parsed = datetime.fromisoformat(kickoff.replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(kickoff)
     except ValueError:
         return False
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed >= datetime.now(timezone.utc)
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed >= datetime.now(UTC)
 
 
-def _format_team_pair(match: Match) -> str:
-    """Return a simple 'home vs away' label for a match."""
-    return f"{match.home_team_id} vs {match.away_team_id}"
+def _format_team_pair(match: Match, team_names: dict[int, str] | None = None) -> str:
+    """Return a simple 'home vs away' label for a match.
+
+    Team ids are resolved through ``team_names`` when available;
+    unknown ids fall back to the id itself.
+    """
+
+    def label(team_id: int) -> str:
+        if team_names is not None:
+            return str(team_names.get(team_id, team_id))
+        return str(team_id)
+
+    return f"{label(match.home_team_id)} vs {label(match.away_team_id)}"
 
 
 def _status_badge(status: MatchStatus) -> str:
@@ -143,6 +156,7 @@ def _render_overview_tab(
     matches: Sequence[Match],
     live: Sequence[Match],
     last_ingest: dict | None,
+    team_names: dict[int, str],
 ) -> None:
     """Render the Overview tab: league card, next fixtures, live matches."""
     league_name = league.name if league is not None else "Selected league"
@@ -151,10 +165,11 @@ def _render_overview_tab(
         st.caption(f"Country: {league.country}")
 
     upcoming = [match for match in matches if _is_upcoming(match.kickoff)]
+    upcoming = upcoming[:_MAX_UPCOMING_FIXTURES]
     if upcoming:
         for match in upcoming:
             kickoff = f" (kickoff: {match.kickoff})" if match.kickoff else ""
-            st.markdown(f"- Fixture: {_format_team_pair(match)}{kickoff}")
+            st.markdown(f"- Fixture: {_format_team_pair(match, team_names)}{kickoff}")
     else:
         st.info("No upcoming fixtures.")
 
@@ -164,7 +179,7 @@ def _render_overview_tab(
                 score = "no score"
             else:
                 score = f"{match.home_score}-{match.away_score}"
-            st.markdown(f"- Live match: {_format_team_pair(match)} ({score})")
+            st.markdown(f"- Live match: {_format_team_pair(match, team_names)} ({score})")
     else:
         st.info("No live matches.")
 
@@ -172,7 +187,10 @@ def _render_overview_tab(
         st.caption(f"Last ingest: {last_ingest.get('finished_at')}")
 
 
-def _render_standings_tab(standings: Sequence[Standing]) -> None:
+def _render_standings_tab(
+    standings: Sequence[Standing],
+    team_names: dict[int, str],
+) -> None:
     """Render the Standings tab as a table of the selection's rows."""
     if not standings:
         st.info("No standings for the selection.")
@@ -183,7 +201,7 @@ def _render_standings_tab(standings: Sequence[Standing]) -> None:
         rows.append(
             {
                 "position": standing.position,
-                "team": standing.team_id,
+                "team": team_names.get(standing.team_id, standing.team_id),
                 "played": standing.played,
                 "won": standing.won,
                 "drawn": standing.drawn,
@@ -198,7 +216,10 @@ def _render_standings_tab(standings: Sequence[Standing]) -> None:
     st.dataframe(rows)
 
 
-def _render_fixtures_tab(matches: Sequence[Match]) -> None:
+def _render_fixtures_tab(
+    matches: Sequence[Match],
+    team_names: dict[int, str],
+) -> None:
     """Render the Fixtures/Results tab: date filter plus fixture lines."""
     dates = sorted({match.kickoff[:10] for match in matches if match.kickoff})
     date_choice = st.selectbox("Date", options=["All"] + dates)
@@ -212,7 +233,7 @@ def _render_fixtures_tab(matches: Sequence[Match]) -> None:
         st.info("No fixtures for the selection.")
         return
     for match in visible:
-        pair = _format_team_pair(match)
+        pair = _format_team_pair(match, team_names)
         if match.home_score is not None and match.away_score is not None:
             score = f"{match.home_score}-{match.away_score}"
         else:
@@ -333,12 +354,32 @@ def _render_search_tab(
         st.markdown(line)
 
 
-def _build_ingest_command(league_ids: Sequence[int]) -> list[str]:
+def _build_ingest_command(
+    league_ids: Sequence[int],
+    db_path: str | None = None,
+) -> list[str]:
     """Build the subprocess command for the ingest entry point."""
     cmd = [sys.executable, "-m", "fbd", "ingest"]
     if league_ids:
         cmd += ["--leagues", ",".join(str(i) for i in league_ids)]
+    if db_path is not None and db_path != config.DB_PATH:
+        cmd += ["--db", db_path]
     return cmd
+
+
+def _handle_refresh(league_ids: Sequence[int]) -> None:
+    """Run the ingest subprocess for ``league_ids`` and refresh the UI."""
+    cmd = _build_ingest_command(league_ids, db_path=DB_PATH)
+    with st.spinner("Refreshing from FotMob..."):
+        result = subprocess.run(
+            cmd, check=False, capture_output=True, text=True
+        )
+    if result.returncode == 0:
+        _bump_cache_version()
+        st.toast("Ingest complete")
+        st.rerun()
+    else:
+        st.error("Ingest failed:\n" + (result.stderr or result.stdout)[-800:])
 
 
 def main() -> None:
@@ -346,12 +387,21 @@ def main() -> None:
     leagues = get_leagues(_CACHE_VERSION)
     if not leagues:
         st.info("No data yet — run Refresh.")
-        return
 
-    league_id = st.sidebar.selectbox(
-        "League", options=[league.id for league in leagues]
-    )
-    seasons = get_seasons(_CACHE_VERSION)
+    # Players and teams are loaded globally (for the Search tab).
+    players = get_players(_CACHE_VERSION)
+    all_teams = get_all_teams(_CACHE_VERSION)
+    team_names = {t.id: t.name for t in all_teams}
+
+    league_id: int | None = None
+    if leagues:
+        league_names = {league.id: league.name for league in leagues}
+        league_id = st.sidebar.selectbox(
+            "League",
+            options=[league.id for league in leagues],
+            format_func=lambda i: league_names.get(i, str(i)),
+        )
+    seasons = get_seasons(_CACHE_VERSION, league_id)
     season: str | None = None
     if seasons:
         season = st.sidebar.selectbox("Season", options=seasons)
@@ -361,10 +411,15 @@ def main() -> None:
         teams = get_teams(_CACHE_VERSION, league_id)
     team_id: int | None = None
     if teams:
-        team_id = st.sidebar.selectbox("Team", options=[t.id for t in teams])
+        team_id = st.sidebar.selectbox(
+            "Team",
+            options=[t.id for t in teams],
+            format_func=lambda i: team_names.get(i, str(i)),
+        )
 
     league = next((l for l in leagues if l.id == league_id), None)
-    st.subheader(league.name if league is not None else f"League {league_id}")
+    if league is not None:
+        st.subheader(league.name)
 
     standings: list[Standing] = []
     matches: list[Match] = []
@@ -376,9 +431,6 @@ def main() -> None:
     if season is not None and league_id is not None:
         top_scorers = get_top_scorers(_CACHE_VERSION, league_id, season)
         top_assists = get_top_assists(_CACHE_VERSION, league_id, season)
-    # Players and teams are loaded globally (for the Search tab).
-    players = get_players(_CACHE_VERSION)
-    all_teams = get_all_teams(_CACHE_VERSION)
     live = get_live_matches(_CACHE_VERSION)
     last_ingest = get_last_ingest(_CACHE_VERSION)
 
@@ -400,11 +452,11 @@ def main() -> None:
         ]
     )
     with tab_overview:
-        _render_overview_tab(league, matches, live, last_ingest)
+        _render_overview_tab(league, matches, live, last_ingest, team_names)
     with tab_standings:
-        _render_standings_tab(standings)
+        _render_standings_tab(standings, team_names)
     with tab_fixtures:
-        _render_fixtures_tab(matches)
+        _render_fixtures_tab(matches, team_names)
     with tab_team_stats:
         _render_team_stats_tab(team_id, league_id, season, version=_CACHE_VERSION)
     with tab_player_stats:
@@ -415,14 +467,4 @@ def main() -> None:
     refresh = st.sidebar.button("Refresh")
     if refresh:
         ids = [league_id] if league_id is not None else [l.id for l in leagues]
-        cmd = _build_ingest_command(ids)
-        with st.spinner("Refreshing from FotMob..."):
-            result = subprocess.run(
-                cmd, check=False, capture_output=True, text=True
-            )
-        if result.returncode == 0:
-            _bump_cache_version()
-            st.toast("Ingest complete")
-            st.rerun()
-        else:
-            st.error("Ingest failed:\n" + (result.stderr or result.stdout)[-800:])
+        _handle_refresh(ids)

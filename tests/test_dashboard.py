@@ -131,10 +131,10 @@ def test_dashboard_app_renders_shell(monkeypatch, tmp_path):
     at = run_app(monkeypatch, tmp_path)
     assert not at.exception
 
-    # League selector with the seeded league id, season selector, and Refresh.
+    # League selector (option labels show names), season selector, and Refresh.
     league_box = find_selectbox(at, "League")
     assert league_box.value == 47
-    assert "47" in league_box.options
+    assert "Premier League" in league_box.options
     season_box = find_selectbox(at, "Season")
     assert season_box.options == [SEASON]
     assert any(b.label == "Refresh" for b in at.sidebar.button)
@@ -154,6 +154,8 @@ def test_dashboard_app_empty_db_shows_info(monkeypatch, tmp_path):
     assert not at.exception
     assert not at.sidebar.selectbox
     assert any("No data yet" in info.value for info in at.main.info)
+    # The Refresh button is still rendered for an empty database.
+    assert any(b.label == "Refresh" for b in at.sidebar.button)
 
 
 def test_get_seasons_returns_seeded_season(tmp_path):
@@ -179,14 +181,14 @@ def test_dashboard_overview_and_standings_tabs(monkeypatch, tmp_path):
     records = df.to_dict("records")
     row = [r for r in records if r["position"] == 1]
     assert row
-    assert row[0]["team"] == 1
+    assert row[0]["team"] == "Alpha"
     assert row[0]["played"] == 1
     assert row[0]["won"] == 1
 
     # Overview: live match line is rendered; the past-kickoff fixture's
     # kickoff string must not appear (it is not upcoming).
     values = [m.value for m in at.main.markdown]
-    assert any("Live match: 1 vs 2" in v for v in values)
+    assert any("Live match: Alpha vs 2" in v for v in values)
     assert not any("2026-08-01T15:00:00Z" in v for v in values)
 
 
@@ -216,7 +218,7 @@ def test_dashboard_team_selectbox(monkeypatch, tmp_path):
 
     # Team selector fed from the DB (only team 1 is linked to league 47).
     team_box = find_selectbox(at, "Team")
-    assert team_box.options == ["1"]
+    assert team_box.options == ["Alpha"]
 
 
 def test_dashboard_fixtures_tab(monkeypatch, tmp_path):
@@ -234,7 +236,7 @@ def test_dashboard_fixtures_tab(monkeypatch, tmp_path):
     assert "All" in date_boxes[0].options
 
     values = [m.value for m in at.main.markdown]
-    assert any("1 vs 2" in v for v in values)
+    assert any("Alpha vs 2" in v for v in values)
     assert not any("FT" in v for v in values)
     sched_lines = [v for v in values if "[Scheduled]" in v]
     assert sched_lines

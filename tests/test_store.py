@@ -3,7 +3,7 @@
 import sqlite3
 
 from fbd import store
-from fbd.models import League, Match, MatchStatus, PlayerStat, Standing, Team
+from fbd.models import League, Match, MatchStatus, Player, PlayerStat, Standing, Team
 
 
 def make_db(tmp_path, name="test.db"):
@@ -22,8 +22,8 @@ def test_init_db_is_idempotent(tmp_path):
                 "SELECT name FROM sqlite_master WHERE type='table'"
             ).fetchall()
         }
-    assert {"leagues", "teams", "team_leagues", "matches", "standings",
-            "team_stats", "player_stats", "ingest_log"} <= names
+    assert {"leagues", "teams", "team_leagues", "players", "matches",
+            "standings", "team_stats", "player_stats", "ingest_log"} <= names
 
 
 def test_save_and_get_leagues(tmp_path):
@@ -231,3 +231,47 @@ def test_save_match_update_preserves_existing_season(tmp_path):
     with sqlite3.connect(db) as conn:
         row = conn.execute("SELECT season FROM matches WHERE id = 1").fetchone()
     assert row == ("2025/2026",)
+
+
+def test_save_and_get_players(tmp_path):
+    db = make_db(tmp_path)
+    store.save_player(Player(id=1, name="Alpha"), db=db)
+    store.save_player(Player(id=2, name="Beta", short_name="BTA"), db=db)
+    players = store.get_players(db=db)
+    assert [p.id for p in players] == [1, 2]
+    assert players[0].name == "Alpha"
+    assert players[1].name == "Beta"
+    assert players[1].short_name == "BTA"
+
+
+def test_get_seasons_filters_by_league(tmp_path):
+    db = make_db(tmp_path)
+    store.save_standing(
+        Standing(
+            league_id=47,
+            season="2025/2026",
+            team_id=1,
+            position=1,
+            played=1,
+            won=1,
+            drawn=0,
+            lost=0,
+        ),
+        db=db,
+    )
+    store.save_standing(
+        Standing(
+            league_id=130,
+            season="2025/2027",
+            team_id=1,
+            position=1,
+            played=1,
+            won=0,
+            drawn=1,
+            lost=0,
+        ),
+        db=db,
+    )
+    assert store.get_seasons(db=db) == ["2025/2027", "2025/2026"]
+    assert store.get_seasons(db=db, league_id=47) == ["2025/2026"]
+    assert store.get_seasons(db=db, league_id=130) == ["2025/2027"]
