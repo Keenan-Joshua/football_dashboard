@@ -72,6 +72,11 @@ class FotMobClient:
     async def __aexit__(self, exc_type, exc_value, traceback) -> None:
         await self._transport.__aexit__(exc_type, exc_value, traceback)
 
+    async def close(self) -> None:
+        """Close the transport (equivalent to async context exit)."""
+        if self._transport is not None:
+            await self._transport.__aexit__(None, None, None)
+
     # --- raw endpoint methods ------------------------------------------
 
     async def get_league(
