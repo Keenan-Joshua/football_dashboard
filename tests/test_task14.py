@@ -16,6 +16,7 @@ DATA_TABLES = (
     "standings",
     "team_stats",
     "player_stats",
+    "players",
 )
 
 CHANGED_FIXTURES_RAW = [
@@ -71,6 +72,7 @@ def test_task14_idempotent_refresh_keeps_row_counts(monkeypatch, tmp_path):
         "standings": 2,
         "team_stats": 2,
         "player_stats": 2,
+        "players": 2,
     }
     run_ingest(monkeypatch, make_fake(), options)
     second = db_counts(db)
@@ -114,6 +116,7 @@ def test_task14_forced_fetch_error_preserves_prior_data(monkeypatch, tmp_path):
         "standings": 2,
         "team_stats": 0,
         "player_stats": 0,
+        "players": 0,
     }
 
     result = run_ingest(monkeypatch, make_failing_team_fake(), options)
