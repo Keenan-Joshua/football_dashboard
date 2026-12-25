@@ -17,7 +17,7 @@ import json
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -704,7 +704,7 @@ def get_player_stats(league_id: int, season: str, db: DBArg | None = None) -> li
 
 def _now_iso() -> str:
     """Current UTC time as an ISO-8601 string."""
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _player_metric_entries(
@@ -733,21 +733,25 @@ def _player_metric_entries(
     return entries
 
 
-def get_seasons(db: DBArg | None = None) -> list[str]:
-    """Return all distinct non-null season labels, sorted descending."""
+def get_seasons(db: DBArg | None = None, league_id: int | None = None) -> list[str]:
+    """Return all distinct non-null season labels, sorted descending.
+
+    When ``league_id`` is not None, only seasons that appear in the
+    tables for that league are returned.
+    """
+    branches = (
+        "SELECT season FROM matches WHERE season IS NOT NULL",
+        "SELECT season FROM standings WHERE season IS NOT NULL",
+        "SELECT season FROM team_stats WHERE season IS NOT NULL",
+        "SELECT season FROM player_stats WHERE season IS NOT NULL",
+    )
+    params: list[Any] = []
+    if league_id is not None:
+        branches = [f"{branch} AND league_id = ?" for branch in branches]
+        params = [league_id] * len(branches)
+    sql = " UNION ".join(branches) + " ORDER BY season DESC"
     with _connection(db) as conn:
-        rows = conn.execute(
-            """
-            SELECT season FROM matches WHERE season IS NOT NULL
-            UNION
-            SELECT season FROM standings WHERE season IS NOT NULL
-            UNION
-            SELECT season FROM team_stats WHERE season IS NOT NULL
-            UNION
-            SELECT season FROM player_stats WHERE season IS NOT NULL
-            ORDER BY season DESC
-            """
-        ).fetchall()
+        rows = conn.execute(sql, params).fetchall()
     return [row[0] for row in rows]
 
 
