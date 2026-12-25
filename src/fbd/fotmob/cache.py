@@ -11,7 +11,7 @@ import json
 import logging
 import re
 from collections import OrderedDict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +30,7 @@ class DiskCache:
         self.root.mkdir(parents=True, exist_ok=True)
 
     def save(self, method: str, params: dict[str, Any], payload: Any) -> Path:
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
         safe = "_".join(f"{k}-{_safe(v)}" for k, v in sorted(params.items())) or "default"
         path = self.root / stamp / f"{method}__{safe}.json"
         try:
