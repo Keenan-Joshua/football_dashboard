@@ -1,9 +1,11 @@
 """Tests for the tolerant parse_* functions in fbd.normalize."""
 
 import asyncio
+import json
+from pathlib import Path
 
 from fbd import fetchers, normalize
-from fbd.models import Match, MatchStatus, Standing
+from fbd.models import Match, MatchStatus, Player, Standing
 
 
 def test_parse_standings_empty_data():
@@ -244,3 +246,28 @@ def test_parse_fixtures_skips_item_without_team_ids():
         {"id": 904, "league_id": 47, "season": "2025/2026", "home": {"id": 1}},
     ]
     assert normalize.parse_fixtures(raw) == []
+
+
+def test_parse_player_from_data_wrapped_payload():
+    with open(Path(__file__).parent / "fixtures" / "player.json") as fh:
+        raw = json.load(fh)
+    player = normalize.parse_player(raw)
+    assert isinstance(player, Player)
+    assert (player.id, player.name) == (664500, "Viktor Gyökeres")
+
+
+def test_parse_player_top_level_payload():
+    player = normalize.parse_player({"id": 5, "name": "X"})
+    assert isinstance(player, Player)
+    assert (player.id, player.name) == (5, "X")
+
+
+def test_parse_player_invalid_input():
+    assert normalize.parse_player("junk") is None
+    assert normalize.parse_player(None) is None
+    assert normalize.parse_player({}) is None
+    assert normalize.parse_player({"name": "No Id"}) is None
+
+
+def test_parse_player_missing_name():
+    assert normalize.parse_player({"id": 7}) is None

@@ -10,12 +10,22 @@ from __future__ import annotations
 
 from typing import Any
 
-from .models import League, Match, MatchStatus, PlayerStat, Standing, Team, TeamStat
+from .models import (
+    League,
+    Match,
+    MatchStatus,
+    Player,
+    PlayerStat,
+    Standing,
+    Team,
+    TeamStat,
+)
 
 __all__ = [
     "parse_current_season",
     "parse_fixtures",
     "parse_league",
+    "parse_player",
     "parse_player_stats",
     "parse_search_player",
     "parse_standings",
@@ -505,6 +515,41 @@ def parse_team(raw: Any, team_id: int | None = None) -> Team | None:
         short_name=_entity_short_name(body, raw),
         logo=logo,
         country=_entity_country(body, raw, via_table=False),
+    )
+
+
+def parse_player(raw: Any) -> Player | None:
+    """Parse a raw player payload into a :class:`Player`, or ``None``.
+
+    The payload may be a top-level dict, or a dict with a ``data``
+    dict (the player overview pageProps). An id is required; a
+    payload without one is not parseable.
+    """
+    if not isinstance(raw, dict):
+        return None
+    body = raw
+    data = raw.get("data")
+    if isinstance(data, dict):
+        body = data
+    resolved_id = _to_int(_first_present(body, "id"))
+    if resolved_id is None:
+        resolved_id = _to_int(_first_present(raw, "id"))
+    name = _first_str(body, "name")
+    if name is None:
+        name = _first_str(raw, "name")
+    if resolved_id is None or name is None:
+        return None
+    short_name = _first_str(body, "shortName")
+    if short_name is None:
+        short_name = _first_str(raw, "shortName")
+    country = _first_str(body, "country")
+    if country is None:
+        country = _first_str(raw, "country")
+    return Player(
+        id=resolved_id,
+        name=name,
+        short_name=short_name,
+        country=country,
     )
 
 
