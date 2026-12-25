@@ -7,7 +7,7 @@ A personal football (soccer) dashboard: fetch data from FotMob, normalize it int
 ## Commands
 
 - Install: `python -m pip install -e .`
-- Ingest: `python -m fbd ingest [--leagues "47,130"] [--season "..."] [--include-stats] [--include-today] [--db PATH] [--dry-run] [--verbose]`
+- Ingest: `python -m fbd ingest [--leagues "47,130"] [--player-ids "10,11"] [--include-stats] [--include-today] [--db PATH] [--dry-run] [--verbose]`
 - List leagues: `python -m fbd list-leagues`
 - Dashboard: `streamlit run app.py`
 - Lint: `ruff check .`
@@ -16,8 +16,8 @@ A personal football (soccer) dashboard: fetch data from FotMob, normalize it int
 Ingest options:
 
 - `--leagues IDS` — comma-separated FotMob league ids (e.g. `"47,130"`). Defaults to the configured default leagues.
-- `--season "..."` — season override (e.g. `"2024/2025"`).
-- `--include-stats` — also fetch and store team and player stats (player stats are stored for the supplied player ids; the CLI does not supply any by default).
+- `--player-ids "..."` — Comma-separated player ids (e.g. `"10,11"`). Player details are fetched and stored for these ids.
+- `--include-stats` — also fetch and store team and player stats (best-effort: these endpoints have no SSR page and the HTTP tier is blocked by FotMob's anti-bot, so these steps may record error rows in ingest_log).
 - `--include-today` — also fetch today's matches.
 - `--db PATH` — path to the SQLite database (default: `data/fbd.db`).
 - `--dry-run` — fetch and validate only; write nothing.
@@ -27,7 +27,7 @@ Ingest options:
 
 ## Proxy configuration
 
-FotMob's anti-bot protection requires the `x-mas` request signature. Set `FOTMOB_PROXY` to a URL that returns `{"x-mas": "..."}`, or pass `proxy_url` to the client factory.
+FotMob's anti-bot protection requires the `x-mas` request signature. Set `FOTMOB_PROXY` to a URL that returns `{"x-mas": "..."}`; the transport reads this env var when creating its `aiohttp.ClientSession`, so the proxy is wired automatically. Alternatively, pass `proxy_url` to the client factory.
 
 ## Architecture overview
 
@@ -39,7 +39,7 @@ Stages:
 2. **Fetchers** (`src/fbd/fetchers.py`): thin async wrappers over the client. Raw payloads are persisted under `data/raw/`.
 3. **Normalizers** (`src/fbd/normalize.py`): tolerant raw JSON → domain dataclasses (unknown keys are kept in `raw`).
 4. **Store** (`src/fbd/store.py`): SQLite schema (stdlib) + idempotent upserts + query helpers.
-5. **Ingest** (`src/fbd/ingest.py`): per-league steps (league info, current season, standings, fixtures, teams, optional team stats / player stats / today's matches). Each step is isolated: a failing step is recorded in the ingest log and `IngestResult.errors`, and the run continues.
+5. **Ingest** (`src/fbd/ingest.py`): per-league steps (league info, current season, standings, fixtures, teams, optional player details for the `--player-ids` ids, optional team stats / player stats / today's matches). Each step is isolated: a failing step is recorded in the ingest log and `IngestResult.errors`, and the run continues.
 6. **Dashboard** (`app.py` → `src/fbd/dashboard.py`): read-only Streamlit UI. All data access goes through the store; the Refresh button runs `python -m fbd ingest ...` via subprocess.
 
 Module map:

@@ -15,9 +15,9 @@ Personal football (soccer) dashboard.
   - `config.py` — paths, defaults (default leagues, timezone, DB path, rate limits), logging helpers.
   - `client.py` — async FotMob client factory (`create_fotmob_client`), wires a `RateLimiter` as the transport's rate gate.
   - `fetchers.py` — thin async wrappers over the FotMob client API; raw payloads are persisted to `data/raw/`.
-  - `normalize.py` — raw FotMob JSON → domain models (tolerant `.get()` access).
+  - `normalize.py` — raw FotMob JSON → domain models (tolerant `.get()` access); includes `parse_player` for player payloads.
   - `store.py` — SQLite schema + repository (idempotent upserts, query helpers).
-  - `ingest.py` — orchestration: resolve leagues → season → fixtures/standings/teams/stats → store; each step isolated (partial failures recorded, run continues).
+  - `ingest.py` — orchestration: resolve leagues → season → fixtures/standings/teams → store; player details for the `--player-ids` ids, and optional team stats / player stats / today's matches → store; each step isolated (partial failures recorded, run continues).
   - `ratelimit.py` — concurrency semaphore, request-rate pacing, and retry/backoff (`guarded`).
   - `logging.py` — logging configuration (`configure_logging`).
   - `cli.py`, `__main__.py` — entry convention: `python -m fbd <subcommand>`.
@@ -37,11 +37,21 @@ Personal football (soccer) dashboard.
 
 ## Commands
 - Install: `python -m pip install -e .`
-- Ingest: `python -m fbd ingest [--leagues "47,130"] [--season "..."] [--include-stats] [--include-today] [--db PATH] [--dry-run] [--verbose]`
+- Ingest: `python -m fbd ingest [--leagues "47,130"] [--player-ids "10,11"] [--include-stats] [--include-today] [--db PATH] [--dry-run] [--verbose]`
 - List leagues: `python -m fbd list-leagues`
 - Dashboard: `streamlit run app.py`
 - Lint: `ruff check .`
 - Test: `pytest -q`
+
+Ingest options:
+
+- `--leagues IDS` — comma-separated FotMob league ids (e.g. `"47,130"`). Defaults to the configured default leagues.
+- `--player-ids IDS` — comma-separated player ids (e.g. `"10,11"`). Player details are fetched via the player overview endpoint and stored for these ids.
+- `--include-stats` — also fetch and store team and player stats (best-effort: these endpoints have no SSR page and the HTTP tier is blocked by FotMob's anti-bot, so these steps may record error rows in ingest_log).
+- `--include-today` — also fetch today's matches.
+- `--db PATH` — path to the SQLite database (default: `data/fbd.db`).
+- `--dry-run` — fetch and validate only; write nothing.
+- `--verbose` — enable DEBUG logging.
 
 ## Data-source constraints
 - FotMob ToS risk: FotMob's terms may restrict heavy automated access; keep request volume within sane budgets (rate limits configured in `config.py`).
@@ -65,8 +75,9 @@ Personal football (soccer) dashboard.
 ## Testing rules
 - Unit tests must not hit the network; use recorded JSON in `tests/fixtures/` and a fake client for ingest tests.
 - Store tests use a temp DB file.
+- Tests for `normalize.parse_player` cover the captured player payload shape and invalid inputs.
 - The fixture files are real SSR captures: `league_info.json`, `team.json`, `player.json` (listed in `tests/fixtures/manifest.json`). The search and stats endpoints have no fixture files.
 
 ## Gotchas
-- FotMob anti-bot: the wrapper needs the `x-mas` token from a proxy. Built-in proxy is used by default; if it fails, pass a working `proxy_url` (a URL returning `{"x-mas": "..."}`) to the client factory.
+- FotMob anti-bot: the wrapper needs the `x-mas` token from a proxy. The transport reads the `FOTMOB_PROXY` env var (set it to a URL returning `{"x-mas": "..."}`) when creating its `aiohttp.ClientSession`; alternatively pass a working `proxy_url` to the client factory.
 - The live FotMob API may block non-browser clients (Turnstile); live data verification may not be possible from every network.
