@@ -10,12 +10,14 @@ fbd.ratelimit's limiter into it from the client factory.
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, Self
 
 import aiohttp
 
+from .. import config
 from .browser_tier import BrowserTier
 from .cache import _MISS, DiskCache, MemoryCache
 from .errors import (
@@ -57,7 +59,11 @@ class Transport:
         self._browser_tier: BrowserTier | None = None
 
     async def __aenter__(self) -> Self:
-        self._session = aiohttp.ClientSession()
+        proxy_url = os.environ.get(config.FOTMOB_PROXY_ENV)
+        if proxy_url is not None and proxy_url != "":
+            self._session = aiohttp.ClientSession(proxy=proxy_url)
+        else:
+            self._session = aiohttp.ClientSession()
         self._http_tier = HttpTier(self.api_base, self._session)
         self._ssr_tier = SsrTier(self.base_url, self._session)
         return self
