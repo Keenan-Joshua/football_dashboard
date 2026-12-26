@@ -161,6 +161,11 @@ def test_parse_search_player():
     assert normalize.parse_search_player(None) == []
 
 
+def test_parse_search_player_skips_non_dict_items():
+    raw = ["junk", None, 5, {"type": "player", "id": 1}, {"type": "team", "id": 2}]
+    assert normalize.parse_search_player(raw) == [{"type": "player", "id": 1}]
+
+
 def test_fetchers_standings_derived_from_get_league():
     class FakeClient:
         async def get_league(self, league_id, ccode3=None):

@@ -384,6 +384,7 @@ def _handle_refresh(league_ids: Sequence[int]) -> None:
 
 def main() -> None:
     """Render the dashboard shell."""
+    store.init_db(DB_PATH)          # idempotent; creates data/ + tables if missing
     leagues = get_leagues(_CACHE_VERSION)
     if not leagues:
         st.info("No data yet — run Refresh.")
@@ -425,7 +426,7 @@ def main() -> None:
     matches: list[Match] = []
     top_scorers: list[PlayerStat] = []
     top_assists: list[PlayerStat] = []
-    if season is not None:
+    if season is not None and league_id is not None:
         standings = get_standings(_CACHE_VERSION, league_id, season)
         matches = get_matches(_CACHE_VERSION, league_id, season)
     if season is not None and league_id is not None:

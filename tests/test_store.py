@@ -26,6 +26,50 @@ def test_init_db_is_idempotent(tmp_path):
             "standings", "team_stats", "player_stats", "ingest_log"} <= names
 
 
+def test_init_db_creates_missing_parent_dir(tmp_path):
+    db = tmp_path / "data" / "nested" / "test.db"
+    store.init_db(db)
+    assert db.exists()
+    with sqlite3.connect(db) as conn:
+        names = {
+            row[0]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()
+        }
+    assert {"leagues", "matches"} <= names
+
+
+def test_init_db_accepts_bare_filename(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    store.init_db("bare.db")
+    assert (tmp_path / "bare.db").exists()
+
+
+def test_get_matches_for_league_upcoming_uses_parsed_kickoff(tmp_path):
+    db = make_db(tmp_path)
+    matches = [
+        Match(id=1, league_id=47, season="2025/2026", home_team_id=1, away_team_id=2,
+              kickoff="2000-01-01T15:00:00Z"),
+        Match(id=2, league_id=47, season="2025/2026", home_team_id=1, away_team_id=2,
+              kickoff="2099-01-01T15:00:00Z"),
+        Match(id=3, league_id=47, season="2025/2026", home_team_id=1, away_team_id=2,
+              kickoff=None),
+        Match(id=4, league_id=47, season="2025/2026", home_team_id=1, away_team_id=2,
+              kickoff="2099-01-01T15:00:00+00:00"),
+        Match(id=5, league_id=47, season="2025/2026", home_team_id=1, away_team_id=2,
+              kickoff="2000-01-01T15:00:00+00:00"),
+    ]
+    for m in matches:
+        store.save_match(m, db=db)
+    upcoming = store.get_matches_for_league(
+        47, "2025/2026", upcoming=True, db=db
+    )
+    assert [m.id for m in upcoming] == [2, 3, 4]
+    all_rows = store.get_matches_for_league(47, "2025/2026", db=db)
+    assert [m.id for m in all_rows] == [1, 2, 3, 4, 5]
+
+
 def test_save_and_get_leagues(tmp_path):
     db = make_db(tmp_path)
     store.save_league(League(id=47, name="Premier League", country="England"), db=db)

@@ -38,6 +38,7 @@ async def create_fotmob_client(
         )
         rate_gate = limiter.acquire
     client = FotMobClient(rate_gate=rate_gate, enable_browser=enable_browser)
+    await client.__aenter__()
     try:
         yield client
     finally:

@@ -185,6 +185,13 @@ def _parse_today_item_league_id(
     item: dict[str, Any], league_map: dict[int, int]
 ) -> int | None:
     """Resolve the league id for one date-feed match item."""
+    if "matchDayLeague" not in item:
+        # Tolerant fallback: a payload with a single day league applies
+        # to all of its items (items without their own reference).
+        values = set(league_map.values())
+        if len(values) == 1:
+            return next(iter(values))
+        return None
     ref = item.get("matchDayLeague")
     if isinstance(ref, dict):
         ref = ref.get("id")
@@ -192,11 +199,7 @@ def _parse_today_item_league_id(
         key = normalize._to_int(ref)
         if key is not None and key in league_map:
             return league_map[key]
-    # Tolerant fallback: a payload with a single day league applies to
-    # all of its items.
-    values = set(league_map.values())
-    if len(values) == 1:
-        return next(iter(values))
+    # The item has a matchDayLeague reference that does not resolve.
     return None
 
 
@@ -296,6 +299,10 @@ async def _ingest_league(
     async def step_current_season() -> int:
         nonlocal season
         season = await fetchers.get_league_current_season(client, league_id)
+        if not season:
+            raise RuntimeError(
+                f"could not determine current season for league {league_id}"
+            )
         return 1
 
     await run_step("get_league_current_season", step_current_season)
@@ -362,6 +369,13 @@ async def _ingest_league(
                     client, team_id, tournament_id=league_id
                 )
                 for stat in stats_list:
+                    stat_season = (
+                        stat.season if stat.season is not None else season
+                    )
+                    if not stat_season:
+                        # No season (current-season step failed) for a
+                        # stat that does not carry one: skip the row.
+                        continue
                     if not options.dry_run:
                         store.save_team_stat(
                             team_id=stat.team_id,
@@ -370,9 +384,7 @@ async def _ingest_league(
                                 if stat.league_id is not None
                                 else league_id
                             ),
-                            season=(
-                                stat.season if stat.season is not None else season
-                            ),
+                            season=stat_season,
                             raw=stat.raw,
                             db=db,
                         )
@@ -390,6 +402,13 @@ async def _ingest_league(
                     client, player_id, season_id=season
                 )
                 for stat in stats_list:
+                    stat_season = (
+                        stat.season if stat.season is not None else season
+                    )
+                    if not stat_season:
+                        # No season (current-season step failed) for a
+                        # stat that does not carry one: skip the row.
+                        continue
                     if not options.dry_run:
                         store.save_player_stat(
                             player_id=stat.player_id,
@@ -398,9 +417,7 @@ async def _ingest_league(
                                 if stat.league_id is not None
                                 else league_id
                             ),
-                            season=(
-                                stat.season if stat.season is not None else season
-                            ),
+                            season=stat_season,
                             raw=stat.raw,
                             db=db,
                         )

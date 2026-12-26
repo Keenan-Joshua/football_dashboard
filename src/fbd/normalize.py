@@ -297,13 +297,17 @@ def parse_standings(raw: Any) -> list[Standing]:
         rows = _ssr_standings_rows(raw)
         if rows is not None:
             ctx = _ssr_context(raw)
-            if ctx is not None:
-                result: list[Standing] = []
-                for item in rows:
-                    standing = _ssr_row_to_standing(item, ctx[0], ctx[1])
-                    if standing.team_id is not None and standing.position is not None:
-                        result.append(standing)
-                return result
+            if ctx is None:
+                raise RuntimeError(
+                    "SSR standings payload found but league context "
+                    "(details.id / details.selectedSeason) is missing"
+                )
+            result: list[Standing] = []
+            for item in rows:
+                standing = _ssr_row_to_standing(item, ctx[0], ctx[1])
+                if standing.team_id is not None and standing.position is not None:
+                    result.append(standing)
+            return result
     standings: list[Standing] = []
     for item in _items(raw):
         if not isinstance(item, dict):
@@ -354,18 +358,22 @@ def parse_fixtures(raw: Any) -> list[Match]:
         items = _ssr_fixture_items(raw)
         if items is not None:
             ctx = _ssr_context(raw)
-            if ctx is not None:
-                result: list[Match] = []
-                for item in items:
-                    match = _ssr_match_to_match(item, ctx[0], ctx[1])
-                    if (
-                        match is not None
-                        and match.id is not None
-                        and match.home_team_id is not None
-                        and match.away_team_id is not None
-                    ):
-                        result.append(match)
-                return result
+            if ctx is None:
+                raise RuntimeError(
+                    "SSR fixtures payload found but league context "
+                    "(details.id / details.selectedSeason) is missing"
+                )
+            result: list[Match] = []
+            for item in items:
+                match = _ssr_match_to_match(item, ctx[0], ctx[1])
+                if (
+                    match is not None
+                    and match.id is not None
+                    and match.home_team_id is not None
+                    and match.away_team_id is not None
+                ):
+                    result.append(match)
+            return result
     return _parse_matches(raw)
 
 
@@ -653,7 +661,9 @@ def parse_search_player(raw: Any) -> list:
         return []
     suggestions: list[Any] = []
     for item in raw:
-        if isinstance(item, dict) and item.get("type") not in (None, "player"):
+        if not isinstance(item, dict):
+            continue
+        if item.get("type") not in (None, "player"):
             continue
         suggestions.append(item)
     return suggestions

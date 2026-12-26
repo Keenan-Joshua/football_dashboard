@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from fbd import normalize
 from fbd.models import Match, MatchStatus, Standing
 
@@ -43,6 +45,38 @@ def test_parse_fixtures_from_ssr_league_payload():
     assert first.status is MatchStatus.FINISHED
     assert (first.home_score, first.away_score) == (3, 0)
     assert all(isinstance(m, Match) for m in matches)
+
+
+def test_parse_standings_ssr_rows_without_context_raises():
+    raw = {
+        "table": [
+            {
+                "data": {
+                    "table": {
+                        "all": [
+                            {
+                                "id": 9825,
+                                "idx": 1,
+                                "played": 1,
+                                "wins": 1,
+                                "draws": 0,
+                                "losses": 0,
+                                "pts": 3,
+                            }
+                        ]
+                    }
+                }
+            }
+        ]
+    }
+    with pytest.raises(RuntimeError, match="league context"):
+        normalize.parse_standings(raw)
+
+
+def test_parse_fixtures_ssr_items_without_context_raises():
+    raw = {"fixtures": {"allMatches": [{"id": 1, "home": {"id": 1}, "away": {"id": 2}}]}}
+    with pytest.raises(RuntimeError, match="league context"):
+        normalize.parse_fixtures(raw)
 
 
 def test_parse_fixtures_unplayed_match_has_no_scores():

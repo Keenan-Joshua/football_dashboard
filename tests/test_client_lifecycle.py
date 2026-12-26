@@ -41,3 +41,12 @@ def test_fotmob_client_close_without_enter():
         await client.close()
 
     asyncio.run(run())
+
+
+def test_create_fotmob_client_enters_client_context():
+    async def run():
+        async with create_fotmob_client() as client:
+            assert client._transport._http_tier is not None
+            assert client._transport._ssr_tier is not None
+
+    asyncio.run(run())

@@ -171,6 +171,9 @@ def init_db(path: str | Path) -> None:
     Sets ``PRAGMA journal_mode=WAL`` and ``PRAGMA foreign_keys=ON`` on
     the connection used to apply the schema.
     """
+    path = Path(path)
+    if path.parent != Path("."):
+        path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
     try:
         conn.execute("PRAGMA journal_mode=WAL")
@@ -647,17 +650,19 @@ def get_matches_for_league(
     """Return matches for one league and season.
 
     With ``upcoming=True`` only matches whose kickoff is NULL or in
-    the future are returned.
+    the future are returned. The filter is applied in Python because
+    kickoff strings cannot be compared against ``_now_iso()`` output.
     """
     sql = f"SELECT {_MATCH_COLUMNS} FROM matches WHERE league_id = ? AND season = ?"
     params: list[Any] = [league_id, season]
-    if upcoming:
-        sql += " AND (kickoff IS NULL OR kickoff >= ?)"
-        params.append(_now_iso())
     sql += " ORDER BY id"
     with _connection(db) as conn:
         rows = conn.execute(sql, params).fetchall()
-    return [_row_to_match(row) for row in rows]
+    matches = [_row_to_match(row) for row in rows]
+    if upcoming:
+        now = datetime.now(UTC)
+        matches = [m for m in matches if _is_upcoming(m, now)]
+    return matches
 
 
 def get_standings_for_league(league_id: int, season: str, db: DBArg | None = None) -> list[Standing]:
@@ -705,6 +710,37 @@ def get_player_stats(league_id: int, season: str, db: DBArg | None = None) -> li
 def _now_iso() -> str:
     """Current UTC time as an ISO-8601 string."""
     return datetime.now(UTC).isoformat()
+
+
+def _parse_kickoff(kickoff: str) -> datetime | None:
+    """Parse a kickoff ISO string; ``None`` when it cannot be parsed.
+
+    A trailing ``Z`` is accepted (normalized to ``+00:00``). A naive
+    datetime is assumed to be UTC.
+    """
+    try:
+        text = kickoff.replace("Z", "+00:00")
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed
+
+
+def _is_upcoming(match: Match, now: datetime) -> bool:
+    """Return whether a match counts as upcoming.
+
+    A match with a NULL kickoff is always considered upcoming; a
+    match with a kickoff counts only when the kickoff parses and is
+    at or after ``now``.
+    """
+    if match.kickoff is None:
+        return True
+    kickoff = _parse_kickoff(match.kickoff)
+    if kickoff is None:
+        return False
+    return kickoff >= now
 
 
 def _player_metric_entries(
